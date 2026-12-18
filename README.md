@@ -17,9 +17,10 @@ Demo de punta a punta de **monitoreo de la calidad del agua en tiempo real**:
 **Contenido**
 1. [Qué muestra la demo](#qué-muestra-la-demo)
 2. [Arquitectura](#arquitectura) · [Stack](#stack-tecnológico) · [Estructura del repositorio](#estructura-del-repositorio)
-3. **Guía paso a paso:** [0 · Requisitos](#paso-0--requisitos) · [1 · Datos](#paso-1--datos-en-github) · [2 · Feed](#paso-2--feed-http-simulator) · [3 · Análisis](#paso-3--análisis-en-tiempo-real) · [4 · Mapa](#paso-4--mapa-web) · [5 · Dashboard](#paso-5--dashboard) · [6 · Informes](#paso-6--informes-automáticos-notebook) · [7 · Encender y apagar](#paso-7--encender-y-apagar-la-demo)
-4. [Problemas frecuentes](#problemas-frecuentes)
-5. [Esquema del CSV](#esquema-del-csv) · [Fuentes de datos](#fuentes-de-datos) · [Licencia](#licencia)
+3. [Consideraciones de arquitectura: consumir la API real](#consideraciones-de-arquitectura-consumir-la-api-real) · [Sin Velocity](#patrón-a--sin-velocity-directo-a-map-viewer) · [Con Velocity](#patrón-b--con-arcgis-velocity) · [Comparación](#comparación) · [HTTPS y seguridad](#https-y-seguridad)
+4. **Guía paso a paso:** [0 · Requisitos](#paso-0--requisitos) · [1 · Datos](#paso-1--datos-en-github) · [2 · Feed](#paso-2--feed-http-simulator) · [3 · Análisis](#paso-3--análisis-en-tiempo-real) · [4 · Mapa](#paso-4--mapa-web) · [5 · Dashboard](#paso-5--dashboard) · [6 · Informes](#paso-6--informes-automáticos-notebook) · [7 · Encender y apagar](#paso-7--encender-y-apagar-la-demo)
+5. [Problemas frecuentes](#problemas-frecuentes)
+6. [Esquema del CSV](#esquema-del-csv) · [Fuentes de datos](#fuentes-de-datos) · [Licencia](#licencia)
 
 > **Cómo leer las capturas:** los recuadros rojos numerados marcan lo que hay que editar. Cada número corresponde a una fila de la tabla que acompaña a la captura.
 
@@ -125,6 +126,165 @@ calidad-agua-velocity/
     ├── ejemplo_informe_diario.pdf
     └── img/guia/                # capturas señalizadas de esta guía
 ```
+
+---
+
+## Consideraciones de arquitectura: consumir la API real
+
+En la demo, la fuente es un **CSV simulado** en GitHub, que Velocity reproduce con el *HTTP Simulator*. En producción, las lecturas vienen de la **API de la red de sensores**: un servicio REST que devuelve JSON por HTTPS. Esta sección compara cómo llevar esa API al mapa **sin Velocity** y **con Velocity**, y qué cuidar en cada caso.
+
+**Leyenda de iconos** ([Calcite UI Icons](https://developers.arcgis.com/calcite-design-system/icons/) de Esri)
+
+| | | | | | |
+|---|---|---|---|---|---|
+| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/sensor-24.svg" width="28" alt="sensor"> Sensor / estación | <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/globe-24.svg" width="28" alt="globe"> API HTTPS de la red | <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/lock-24.svg" width="28" alt="lock"> TLS / autenticación | <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/satellite-0-24.svg" width="28" alt="satellite-0"> Feed de Velocity | <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/analysis-24.svg" width="28" alt="analysis"> Análisis en tiempo real | <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/layers-24.svg" width="28" alt="layers"> Capa de entidades |
+| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/layer-stream-24.svg" width="28" alt="layer-stream"> Stream layer | <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/map-24.svg" width="28" alt="map"> Map Viewer | <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/dashboard-24.svg" width="28" alt="dashboard"> Dashboard | <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/notebook-24.svg" width="28" alt="notebook"> Notebook / tarea programada | <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/envelope-24.svg" width="28" alt="envelope"> Correo | <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/webhook-24.svg" width="28" alt="webhook"> Webhook |
+
+### Contrato de datos recomendado para la API
+Defínelo con el proveedor antes de elegir patrón. Cualquiera de los patrones funciona mejor si la API cumple esto:
+
+- **Solo HTTPS**, con un endpoint versionado (`https://<api-de-la-red>/v1/lecturas`, por ejemplo).
+- **Un arreglo plano** con una entrada por estación y lectura.
+- **Tiempo en epoch ms UTC**: la zona horaria se resuelve al mostrar.
+- **Identificador estable** de estación y **coordenadas WGS84**.
+- **Campo de calidad del dato.**
+- **Filtro incremental** (`?desde=<epoch_ms>`), para no descargar todo en cada consulta.
+
+```json
+[
+  { "id_estacion": "SAICA-020", "nombre_estacion": "DAULE", "latitud": -0.924, "longitud": -79.751,
+    "timestamp_ms": 1796256000000, "turbiedad_ntu": 34.03, "ph": 7.1, "oxigeno_disuelto_mg_l": 3.96,
+    "conductividad_ms_cm": 0.092, "clorofila_ug_l": 1.26, "temperatura_agua_c": null,
+    "precipitacion_mm_h": 0.0, "calidad_dato": "Good" }
+]
+```
+
+El CSV de este repositorio ya sigue ese contrato. Cambiar el simulador por la API real no obliga a tocar el análisis, el mapa ni el dashboard: solo cambia el feed.
+
+---
+
+### Patrón A · Sin Velocity, directo a Map Viewer
+
+#### A1 · Capa por URL (el navegador consulta la API)
+
+| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/sensor-24.svg" width="28" alt="sensor"> | → | <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/globe-24.svg" width="28" alt="globe"> <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/lock-24.svg" width="28" alt="lock"> | → | <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/map-24.svg" width="28" alt="map"> | → | <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/dashboard-24.svg" width="28" alt="dashboard"> |
+|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| Estaciones | | API HTTPS<br/>GeoJSON o CSV | | Map Viewer<br/>*Add layer → URL*<br/>refresh interval | | Dashboard |
+
+- **Cómo:** *Add layer → Add layer from URL* con un endpoint **GeoJSON** (o CSV), con *Refresh interval* de 0.5–1 min.
+- **Quién llama a la API:** el **navegador de cada usuario**. Por eso la API debe permitir **CORS** para el dominio del portal y servir **HTTPS**; si no, el navegador la bloquea por contenido mixto.
+- **Lo que no tiene:**
+  - No guarda histórico.
+  - No evalúa la norma en el servidor; solo se puede simbolizar con Arcade en el cliente.
+  - No envía alertas.
+  - No permite ocultar credenciales: lo que va en la URL lo ve cualquiera que abra el mapa.
+- **Úsalo para:** una API **pública**, una vista rápida del estado actual o una prueba de concepto.
+
+#### A2 · ETL programado (un proceso del lado del servidor copia la API a una capa)
+
+| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/sensor-24.svg" width="28" alt="sensor"> | → | <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/globe-24.svg" width="28" alt="globe"> <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/lock-24.svg" width="28" alt="lock"> | → | <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/notebook-24.svg" width="28" alt="notebook"> | → | <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/layers-24.svg" width="28" alt="layers"> | → | <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/map-24.svg" width="28" alt="map"> <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/dashboard-24.svg" width="28" alt="dashboard"> |
+|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| Estaciones | | API HTTPS<br/>token en cabecera | | Notebook programado<br/>(o Data Pipelines) | | Hosted feature layer<br/>último + histórico | | Mapa y dashboard |
+
+- **Cómo:** una tarea de ArcGIS Notebooks se ejecuta cada N minutos:
+  1. Llama a la API con `requests`, con el token en la cabecera.
+  2. Calcula los indicadores con la misma lógica de `velocity/arcade/`, traducida a Python.
+  3. Escribe en las capas con `edit_features` (*adds* al histórico, *updates* por `id_estacion` en la capa del estado actual).
+- **Ventajas:**
+  - Las credenciales no salen del servidor.
+  - Guarda histórico.
+  - No necesita licencia de Velocity.
+  - Reutiliza el mapa, el dashboard y los informes de esta demo.
+- **Límites:**
+  - **La latencia es de minutos, no de segundos.** Depende del intervalo mínimo de las tareas programadas de tu portal.
+  - La lógica, los reintentos y el monitoreo los mantienes tú en código.
+  - Cada ejecución consume recursos del Notebook Server.
+
+```python
+# Esquema mínimo de la tarea (A2). Las credenciales se leen del workspace, nunca del código.
+import json, requests
+from arcgis.gis import GIS
+gis = GIS("home")
+cfg = json.load(open("/arcgis/home/.api_saica.json"))
+r = requests.get(cfg["url"], headers={"Authorization": f"Bearer {cfg['token']}"},
+                 params={"desde": cfg.get("ultimo_ms", 0)}, timeout=30)
+r.raise_for_status()
+lecturas = [x for x in r.json() if x["calidad_dato"] == "Good"]
+hist = gis.content.get(cfg["item_historico"]).layers[0]
+hist.edit_features(adds=[{"attributes": x, "geometry": {"x": x["longitud"], "y": x["latitud"],
+                          "spatialReference": {"wkid": 4326}}} for x in lecturas])
+```
+
+---
+
+### Patrón B · Con ArcGIS Velocity
+
+| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/sensor-24.svg" width="28" alt="sensor"> | → | <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/globe-24.svg" width="28" alt="globe"> <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/lock-24.svg" width="28" alt="lock"> | → | <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/satellite-0-24.svg" width="28" alt="satellite-0"> | → | <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/analysis-24.svg" width="28" alt="analysis"> | → | <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/layers-24.svg" width="28" alt="layers"> <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/layer-stream-24.svg" width="28" alt="layer-stream"> | → | <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/map-24.svg" width="28" alt="map"> <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/dashboard-24.svg" width="28" alt="dashboard"> <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/notebook-24.svg" width="28" alt="notebook"> |
+|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| Estaciones | | API HTTPS<br/>OAuth / API key | | Feed<br/>HTTP Poller | | 5 nodos<br/>(esta demo) | | `calidad_ultimo`<br/>`calidad_historico`<br/>stream layer | | Mapa, dashboard<br/>e informes |
+
+| | <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/webhook-24.svg" width="28" alt="webhook"> <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/envelope-24.svg" width="28" alt="envelope"> |
+|---|---|
+| Salida opcional del mismo análisis | Alertas por **webhook (HTTP)** o **correo** cuando `estado_calidad = "Crítico"` |
+
+Hay tres formas de conectar la fuente a Velocity:
+
+| Variante | Quién inicia | Cuándo usarla | Configuración clave |
+|---|---|---|---|
+| **B1 · HTTP Poller** (*pull*) | Velocity consulta la API | La API ya existe y se consulta con GET/POST. **Es la recomendada para la Red SAICA.** | Intervalo de consulta igual a la frecuencia real de los sensores (mínimo 5 s). Autenticación *Basic*, *Certificate* u *OAuth 2.0* (*client credentials* o *password*, con renovación del token), o la API key en una *custom header*. |
+| **B2 · HTTP Receiver** (*push*) | El sistema de la red envía cada lectura | El proveedor puede hacer POST a un webhook, o la API **no** es accesible desde internet para ser consultada. | Velocity entrega un endpoint HTTPS propio. Activa la autenticación que ofrece el receptor y comparte la URL solo con el emisor. |
+| **B3 · MQTT / Kafka** | Los sensores publican en un *broker* | Pasarela IoT con alta frecuencia o muchos sensores. | Conexión cifrada (MQTT sobre TLS, puerto 8883), *topic* por estación y credenciales del *broker*. |
+
+**Qué agrega Velocity frente al patrón A:**
+- **Latencia de segundos.**
+- **Lógica sin servidores propios:** la norma y el ICA se calculan antes de guardar los datos.
+- **Estado actual por Track ID** sin código de *upsert*.
+- **Histórico con retención** automática.
+- **Stream layer** para ver los puntos moverse sin recargar.
+- **Alertas** como salida del mismo análisis.
+- **Logs y métricas** de ingesta.
+
+**Cuánto cuesta:**
+- **Licencia:** cada feed y cada análisis encendido ocupa un elemento de la licencia.
+- **Volumen:** el tier contratado limita el volumen que puede consumir cada feed.
+
+---
+
+### Comparación
+
+| Criterio | A1 · URL directa | A2 · ETL con Notebook | B · Velocity |
+|---|---|---|---|
+| Latencia | Refresh del mapa (≥ 6 s) | Minutos | **Segundos** |
+| Histórico | No | Sí | **Sí, con retención** |
+| Evaluación de la norma e ICA | Solo visual en el cliente | Sí, en Python | **Sí, en Arcade antes de guardar** |
+| Alertas | No | Programándolas | **Salida nativa (webhook, correo)** |
+| Credenciales de la API | **Expuestas en el navegador** | En el servidor | En el servidor (feed) |
+| Requisitos de la API | HTTPS + CORS + pública | HTTPS | HTTPS + accesible desde internet (o *push*) |
+| Licencias | Ninguna adicional | Notebook Server | **Velocity** (2 elementos) |
+| Mantenimiento | Mínimo | Código propio | Configuración, sin código de servidor |
+
+**Recomendación:**
+- **Monitoreo operativo con alertas:** **B1**, HTTP Poller con OAuth o API key en cabecera.
+- **Sin licencia de Velocity:** **A2**. Acepta una latencia de minutos.
+- **API pública y una vista rápida:** **A1**.
+- **En todos los casos:** los informes de `notebook/` funcionan igual, porque leen `calidad_historico`.
+
+---
+
+### HTTPS y seguridad
+
+| | Consideración | Detalle |
+|---|---|---|
+| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/lock-24.svg" width="28" alt="lock"> | **Solo HTTPS, TLS 1.2 o superior** | En la API, el portal y los webhooks. Un portal servido por HTTPS bloquea capas HTTP (contenido mixto). |
+| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/certificate-24.svg" width="28" alt="certificate"> | **Certificados válidos** | Emitidos por una CA pública y con el nombre del dominio correcto. Si el navegador muestra *"No es seguro"* en el portal, corrígelo antes de producción: los navegadores, Velocity y las integraciones pueden rechazar certificados autofirmados o vencidos. |
+| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/key-24.svg" width="28" alt="key"> | **Credenciales fuera de la URL** | Usa cabeceras (`Authorization: Bearer …`, `x-api-key`) y no parámetros `?key=`: las URLs quedan en logs, historiales y capturas. En Velocity, la credencial vive en la configuración del feed; en Notebooks, en un archivo del workspace excluido de Git. |
+| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/users-24.svg" width="28" alt="users"> | **Mínimo privilegio** | Usa una cuenta o cliente OAuth de solo lectura para la API. Las capas del portal se comparten con grupos; para publicar hacia afuera, usa **vistas** de solo lectura (*hosted feature layer views*), no la capa que escribe Velocity. |
+| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/globe-24.svg" width="28" alt="globe"> | **Alcance de red** | El HTTP Poller necesita que la API sea **accesible desde internet**. Si es interna, publícala detrás de un *API gateway* o proxy inverso con lista de IP permitidas, o cambia a *push* (B2). |
+| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/browser-24.svg" width="28" alt="browser"> | **CORS** | Solo aplica a A1, donde el navegador llama a la API. Velocity y Notebooks llaman desde el servidor y no lo necesitan. |
+| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/clock-24.svg" width="28" alt="clock"> | **Frecuencia y límites de la API** | Alinea el intervalo de consulta con la frecuencia real de los sensores y con el *rate limit* del proveedor. Usa el filtro incremental (`?desde=`) para no descargar todo en cada consulta. |
+| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/refresh-24.svg" width="28" alt="refresh"> | **Duplicados y orden** | Usa `id_estacion` + `timestamp_ms` como clave. `calidad_ultimo` (Track ID) ya conserva solo la última lectura; para el histórico, evita reenviar lecturas ya recibidas. |
+| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/exclamation-mark-triangle-24.svg" width="28" alt="exclamation-mark-triangle"> | **Resiliencia** | Configura *timeouts* y reintentos con espera. Descarta lecturas sin calidad (`calidad_dato`) y revisa los **Logs** del feed. Si la API cae, el dashboard muestra la última lectura con su hora: deja visible la "Última lectura" para no confundir dato viejo con dato actual. |
+| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/data-check-24.svg" width="28" alt="data-check"> | **Contrato versionado** | Cambios en nombres o tipos de campos rompen el esquema del feed. Pide al proveedor versionar la API (`/v1/`, `/v2/`) y avisar los cambios. |
 
 ---
 
