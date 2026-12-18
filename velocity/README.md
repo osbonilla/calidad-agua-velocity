@@ -1,10 +1,14 @@
 # ArcGIS Velocity: feed, análisis y salidas
 
+Referencia rápida. La guía con capturas y la explicación de cada expresión está en el [README principal](../README.md#paso-2--feed-http-simulator).
+
+Feed: **"Calidad de Agua"**.
+
 ## 1. Feed · HTTP Simulator
 
 | Opción | Valor |
 |---|---|
-| URL or file path | `https://raw.githubusercontent.com/<usuario>/<repo>/main/data/agua.csv` |
+| URL or file path | `https://raw.githubusercontent.com/osbonilla/calidad-agua-velocity/main/data/agua.csv` |
 | Field separator | `,` |
 | Features per execution | `7` (una fila por estación en cada instante) |
 | Interval for sending events | `10000` ms (para una demo acelerada: `1000`–`2000`) |
@@ -23,7 +27,7 @@
 
 > Alternativa sin simulador: HTTP Poller contra `data/latest.csv`, regenerado cada 5 min (`simulador/generar_simulacion.py --ultimos 300`). raw.githubusercontent.com cachea ~5 min, por eso el simulador es más fiel a 10 s.
 
-## 2. Análisis en tiempo real · "Calidad agua – Monitoreo"
+## 2. Análisis en tiempo real · "Monitoreo Calidad de Agua Ecuador"
 
 ```
 Feed → [1] Datos válidos → [2] Indicadores → [3] Norma AM-097-A → [4] Conteos ICA → [5] ICA instantáneo

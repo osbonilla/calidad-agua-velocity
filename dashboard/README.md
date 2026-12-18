@@ -67,3 +67,8 @@ Los indicadores no se filtran: siguen mostrando la red completa.
 ## Actualización automática
 - `calidad_ultimo`: refresh interval del web map (0.1–0.2 min).
 - `calidad_historico`: refresh interval de la fuente en el panel **Data** del dashboard (0.5–1 min).
+
+## Reemplazar fuentes (capas recreadas)
+Si recreas el feed o el análisis, las capas nuevas tienen otros IDs y los elementos muestran *Data source does not exist or is inaccessible*.
+- **Con el panel Data sources** (icono de base de datos en la barra lateral): en cada fuente rota, usa **Configure**. Las que vienen del mapa → **Select a layer → Índice de Calidad del Agua**. La del histórico → **Change → calidad_historico** nuevo. Empareja los campos y guarda. Capturas en el [README principal](../README.md#52-si-recreaste-las-capas-reemplazar-las-fuentes).
+- **Sin ese panel:** [`reemplazar_fuentes.py`](reemplazar_fuentes.py) en ArcGIS Notebooks. Primero con `APLICAR = False`; guarda una copia del JSON antes de cambiar.

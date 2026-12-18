@@ -1,8 +1,8 @@
 # Guion de la demo
 
 ## Antes de presentar (10 min)
-1. Velocity → **Feeds** → "Calidad del agua" → **Start**.
-2. Velocity → **Analytics** → "Calidad agua – Monitoreo" → **Start**. Revisa *Logs*: sin errores.
+1. Velocity → **Feeds** → "Calidad de Agua" → **Start**.
+2. Velocity → **Analytics** → "Monitoreo Calidad de Agua Ecuador" → **Start**. Revisa *Logs*: sin errores.
 3. Espera 3–5 min y abre el dashboard. Deben verse 7 estaciones y las tendencias con datos.
 4. Opcional: crea una tarea de notebook *Once* en 5 min con `MODO_PERIODO = todo_el_historico` para mostrar el informe que llega por correo.
 

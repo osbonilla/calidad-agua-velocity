@@ -1,6 +1,8 @@
 // Pop-up de la capa calidad_ultimo (Map Viewer → Pop-ups → Add content → Arcade)
 // Diseñado para el tema oscuro del dashboard (elemento Details).
 // Barras por parámetro: verde = cumple, rojo = incumple; marca blanca = límite AM 097-A.
+// Pide todos los campos: al usar la variable f, Map Viewer no detecta cuáles leer.
+Expects($feature, '*');
 var f = $feature;
 var txt = '#f0f0f0'; var gris = '#a9b4bf';
 var ok = '#5fd16f'; var mal = '#ff6b5b'; var warn = '#f2c94c';
