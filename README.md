@@ -17,7 +17,7 @@ Demo de punta a punta de **monitoreo de la calidad del agua en tiempo real**:
 **Contenido**
 1. [Qué muestra la demo](#qué-muestra-la-demo)
 2. [Arquitectura](#arquitectura) · [Stack](#stack-tecnológico) · [Estructura del repositorio](#estructura-del-repositorio)
-3. [Consideraciones de arquitectura: consumir la API real](#consideraciones-de-arquitectura-consumir-la-api-real) · [Sin Velocity](#patrón-a--sin-velocity-directo-a-map-viewer) · [Con Velocity](#patrón-b--con-arcgis-velocity) · [Comparación](#comparación) · [HTTPS y seguridad](#https-y-seguridad)
+3. [Consideraciones de arquitectura: consumir la API real](#consideraciones-de-arquitectura-consumir-la-api-real) · [Por qué la API actual no se integra](#por-qué-la-api-actual-no-se-puede-integrar) · [Cambios del proveedor](#cambios-que-debe-hacer-el-proveedor-obligatorios) · [Sin Velocity](#patrón-a--sin-velocity-directo-a-map-viewer) · [Con Velocity](#patrón-b--con-arcgis-velocity) · [Comparación](#comparación) · [HTTPS y seguridad](#https-y-seguridad)
 4. **Guía paso a paso:** [0 · Requisitos](#paso-0--requisitos) · [1 · Datos](#paso-1--datos-en-github) · [2 · Feed](#paso-2--feed-http-simulator) · [3 · Análisis](#paso-3--análisis-en-tiempo-real) · [4 · Mapa](#paso-4--mapa-web) · [5 · Dashboard](#paso-5--dashboard) · [6 · Informes](#paso-6--informes-automáticos-notebook) · [7 · Encender y apagar](#paso-7--encender-y-apagar-la-demo)
 5. [Problemas frecuentes](#problemas-frecuentes)
 6. [Esquema del CSV](#esquema-del-csv) · [Fuentes de datos](#fuentes-de-datos) · [Licencia](#licencia)
@@ -107,7 +107,7 @@ flowchart LR
 ```
 calidad-agua-velocity/
 ├── data/
-│   ├── agua.csv                 # 1 día simulado (60 480 filas, 7 estaciones × 8 640 lecturas)
+│   ├── agua.csv                 # 1 día simulado (60 480 filas, 7 estaciones × 8 640 lecturas), para Velocity
 │   └── estaciones.csv           # código, nombre y coordenadas WGS84
 ├── simulador/
 │   └── generar_simulacion.py    # genera agua.csv (o latest.csv para HTTP Poller)
@@ -138,30 +138,82 @@ calidad-agua-velocity/
 
 ## Consideraciones de arquitectura: consumir la API real
 
-En la demo, la fuente es un **CSV simulado** en GitHub, que Velocity reproduce con el *HTTP Simulator*. En producción, las lecturas vienen de la **API de la red de sensores**: un servicio REST que devuelve JSON por HTTPS. Esta sección compara cómo llevar esa API al mapa **sin Velocity** y **con Velocity**, y qué cuidar en cada caso.
+En la demo, la fuente es un **CSV simulado** en GitHub, que Velocity reproduce con el *HTTP Simulator*. En producción, las lecturas vienen de la **API de telemetría del proveedor de la red**. Esta sección explica por qué esa API, tal como está hoy, no se puede integrar, qué debe cambiar el proveedor y cómo se consumiría después: **sin Velocity** (directo en Map Viewer) o **con Velocity**.
+
+> [!IMPORTANT]
+> **El proveedor debe cambiar la estructura de su API.** Con la estructura actual no se puede integrar ni en Map Viewer ni en Velocity. La transformación (formato, estaciones, coordenadas, parámetros en columnas) se hace **en origen, en la API del proveedor**. No se plantean procesos intermedios (scripts, funciones ni notebooks programados) para adaptarla: duplicarían la lógica, agregarían un punto de falla y dejarían el mantenimiento del lado del consumidor.
 
 Los diagramas usan los iconos oficiales de ArcGIS ([Calcite UI Icons](https://developers.arcgis.com/calcite-design-system/icons/)). Los originales editables están en [`docs/arquitectura/`](docs/arquitectura/) (`.drawio`): ábrelos en [diagrams.net](https://app.diagrams.net) o en draw.io Desktop y exporta de nuevo el PNG si los cambias.
 
-### Contrato de datos recomendado para la API
-Defínelo con el proveedor antes de elegir patrón. Cualquiera de los patrones funciona mejor si la API cumple esto:
+![API actual frente a la API requerida](docs/arquitectura/api_actual_vs_requerida.png)
 
-- **Solo HTTPS**, con un endpoint versionado (`https://<api-de-la-red>/v1/lecturas`, por ejemplo).
-- **Un arreglo plano** con una entrada por estación y lectura.
-- **Tiempo en epoch ms UTC**: la zona horaria se resuelve al mostrar.
-- **Identificador estable** de estación y **coordenadas WGS84**.
-- **Campo de calidad del dato.**
-- **Filtro incremental** (`?desde=<epoch_ms>`), para no descargar todo en cada consulta.
+### Por qué la API actual no se puede integrar
 
-```json
-[
-  { "id_estacion": "SAICA-020", "nombre_estacion": "DAULE", "latitud": -0.924, "longitud": -79.751,
-    "timestamp_ms": 1796256000000, "turbiedad_ntu": 34.03, "ph": 7.1, "oxigeno_disuelto_mg_l": 3.96,
-    "conductividad_ms_cm": 0.092, "clorofila_ug_l": 1.26, "temperatura_agua_c": null,
-    "precipitacion_mm_h": 0.0, "calidad_dato": "Good" }
-]
+| Estructura actual | Problema para ArcGIS |
+|---|---|
+| **Login en dos pasos:** `POST` con usuario y clave en el cuerpo JSON, que devuelve un token que **vence a los 15 minutos**. Las consultas envían ese token en la cabecera `Authorization: Bearer`. | Map Viewer no puede hacer un login previo ni enviar cabeceras. El token cambia cada 15 minutos, así que ninguna URL fija sirve. |
+| **`data` es un objeto con claves dinámicas**: cada clave es un `timeseries_id` (`"96199": [...]`, `"89238": [...]`). | Ni Map Viewer ni Velocity pueden leer un objeto de claves variables como un listado de entidades. |
+| **Formato largo:** cada registro tiene **un solo valor** (`measure_value`) y solo se identifica por `timeseries_id`. | No dice a qué estación ni a qué parámetro pertenece el valor. El análisis necesita **una fila por estación y fecha**, con turbiedad, pH, OD… en columnas. |
+| **Sin estación ni coordenadas.** | Sin `latitud` y `longitud` no hay geometría: no se puede dibujar en el mapa. |
+| **Límite de 60 peticiones por hora** por cuenta, sumando login y consultas. | Map Viewer consulta la API **desde el navegador de cada usuario** y en cada refresco: pocos usuarios agotan el límite. Consultar serie por serie tampoco es posible (22 series cada 5 minutos son 264 peticiones por hora). |
+| **Solo se puede filtrar por una serie a la vez** (`timeseries_id`). | Para tener todas las estaciones hay que pedir todo y separar del lado del consumidor. |
+
+### Cambios que debe hacer el proveedor (obligatorios)
+
+1. **Un endpoint de exportación** que devuelva **GeoJSON** (`application/geo+json`) y **CSV** (`text/csv`), por **HTTPS** (TLS 1.2 o superior) con un certificado válido.
+2. **Token de acceso como parámetro de la URL** (`?token=`): una **clave de lectura** de larga duración, distinta del usuario y la clave de login, que no vence cada 15 minutos. Es lo que permite pegar la URL en Map Viewer o en Velocity. Ver las [condiciones de seguridad](#https-y-seguridad).
+3. **Una entidad por estación y fecha**, con los parámetros en columnas: `id_estacion`, `nombre_estacion`, coordenadas WGS84, `timestamp_ms` (epoch ms UTC), los parámetros y `calidad_dato`. En el **CSV**, las coordenadas deben llamarse `latitude` y `longitude`: Map Viewer solo detecta nombres como `latitude`/`longitude`, `lat`/`lon` o `y`/`x`, y con `latitud`/`longitud` muestra *Unable to identify latitude and longitude fields*. Ver los [ejemplos de estructura](#ejemplos-de-estructura).
+4. **Dos vistas del mismo endpoint:**
+   - **Estado actual:** la última lectura de cada estación. Es la que se usa en Map Viewer.
+   - **Lecturas nuevas** (`?desde=<epoch_ms>` o `?periodo_minutos=5`): solo las lecturas desde la última consulta, para que no se repitan. Es la que se usa en Velocity.
+5. **Respuesta en caché del lado del proveedor**, regenerada cada 5 minutos (la frecuencia de los sensores). Así las consultas de los mapas y de Velocity no consumen el límite de 60 por hora.
+6. **CORS** habilitado para el dominio del portal (`Access-Control-Allow-Origin`). Es necesario para que Map Viewer lo lea desde el navegador.
+7. **Endpoint versionado** (`/v1/`) y aviso previo antes de cambiar nombres o tipos de campos.
+
+**URLs de ejemplo** (los nombres son ilustrativos):
+
+```
+https://<api-del-proveedor>/telemetry/v1/export/estaciones.geojson?token=<clave_lectura>
+https://<api-del-proveedor>/telemetry/v1/export/estaciones.csv?token=<clave_lectura>&periodo_minutos=5
 ```
 
-El CSV de este repositorio ya sigue ese contrato. Cambiar el simulador por la API real no obliga a tocar el análisis, el mapa ni el dashboard: solo cambia el feed.
+**Respuesta GeoJSON esperada** (una entidad por estación):
+
+```json
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [-79.751, -0.924] },
+      "properties": {
+        "id_estacion": "SAICA-020", "nombre_estacion": "DAULE",
+        "timestamp_ms": 1796256000000, "fecha_hora_utc": "2026-12-03T00:00:00Z",
+        "turbiedad_ntu": 34.03, "conductividad_ms_cm": 0.092, "ph": 7.1,
+        "potencial_redox_mv": 724.2, "temperatura_agua_c": null,
+        "oxigeno_disuelto_mg_l": 3.96, "clorofila_ug_l": 1.26,
+        "precipitacion_mm_h": 0.0, "calidad_dato": "Good"
+      }
+    }
+  ]
+}
+```
+
+**CSV esperado:** una fila por estación, con estas columnas:
+
+```
+id_estacion,nombre_estacion,latitude,longitude,timestamp_ms,fecha_hora_utc,turbiedad_ntu,conductividad_ms_cm,ph,potencial_redox_mv,temperatura_agua_c,oxigeno_disuelto_mg_l,clorofila_ug_l,precipitacion_mm_h,calidad_dato
+```
+
+#### Ejemplos de estructura
+Estos enlaces muestran **la forma de los datos** que debe devolver el servicio. **No indican cómo debe ser la URL**: el proveedor la define en su plataforma (con su dominio, su ruta y el `?token=` de lectura). Los dos se pueden pegar tal cual en Map Viewer, en *Add layer → Add layer from URL*.
+
+| Formato | Ejemplo | Qué muestra |
+|---|---|---|
+| **CSV** | https://raw.githubusercontent.com/osbonilla/ejemplo-datos/main/datos.csv | Datos simulados de la demo: **una fila por estación** (su última lectura), con `latitude` y `longitude`, `timestamp_ms` y los parámetros en columnas, con los mismos nombres y unidades que usa el tablero. |
+| **GeoJSON** | https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson | Feed público de sismos del USGS: un **FeatureCollection** con un punto por evento, los atributos como propiedades y el tiempo en epoch ms (`time`). Es HTTPS, tiene CORS, no exige login y se actualiza cada minuto. |
+
+Con ese endpoint, pasar de la demo a producción solo cambia la **URL del feed**. El análisis, el mapa, el dashboard y los informes quedan iguales.
 
 ---
 
@@ -169,47 +221,17 @@ El CSV de este repositorio ya sigue ese contrato. Cambiar el simulador por la AP
 
 ![Patrón A · sin Velocity](docs/arquitectura/arquitectura_sin_velocity.png)
 
-#### A1 · Capa por URL (el navegador consulta la API)
-
-- **Cómo:** *Add layer → Add layer from URL* con un endpoint **GeoJSON** (o CSV), con *Refresh interval* de 0.5–1 min.
-- **Quién llama a la API:** el **navegador de cada usuario**. Por eso la API debe permitir **CORS** para el dominio del portal y servir **HTTPS**; si no, el navegador la bloquea por contenido mixto.
+- **Cómo:** *Add layer → Add layer from URL* con la URL GeoJSON o CSV del **estado actual**, con el token en la URL y un *Refresh interval* de 5 min (la frecuencia de los sensores).
+- **Quién llama a la API:** el **navegador de cada usuario**. Por eso el endpoint necesita **CORS**, **HTTPS** y la **caché** del proveedor.
 - **Lo que no tiene:**
   - No guarda histórico.
-  - No evalúa la norma en el servidor; solo se puede simbolizar con Arcade en el cliente.
+  - No evalúa la norma en el servidor; la simbología y el pop-up con Arcade se calculan en el cliente.
   - No envía alertas.
-  - No permite ocultar credenciales: lo que va en la URL lo ve cualquiera que abra el mapa.
-- **Úsalo para:** una API **pública**, una vista rápida del estado actual o una prueba de concepto.
+  - El token queda visible para cualquiera que abra el mapa (ver [seguridad](#https-y-seguridad)).
+- **Úsalo para:** mostrar el estado actual de la red sin licencia de Velocity.
 
-#### A2 · ETL programado (un proceso del lado del servidor copia la API a una capa)
-
-- **Cómo:** una tarea de ArcGIS Notebooks se ejecuta cada N minutos:
-  1. Llama a la API con `requests`, con el token en la cabecera.
-  2. Calcula los indicadores con la misma lógica de `velocity/arcade/`, traducida a Python.
-  3. Escribe en las capas con `edit_features` (*adds* al histórico, *updates* por `id_estacion` en la capa del estado actual).
-- **Ventajas:**
-  - Las credenciales no salen del servidor.
-  - Guarda histórico.
-  - No necesita licencia de Velocity.
-  - Reutiliza el mapa, el dashboard y los informes de esta demo.
-- **Límites:**
-  - **La latencia es de minutos, no de segundos.** Depende del intervalo mínimo de las tareas programadas de tu portal.
-  - La lógica, los reintentos y el monitoreo los mantienes tú en código.
-  - Cada ejecución consume recursos del Notebook Server.
-
-```python
-# Esquema mínimo de la tarea (A2). Las credenciales se leen del workspace, nunca del código.
-import json, requests
-from arcgis.gis import GIS
-gis = GIS("home")
-cfg = json.load(open("/arcgis/home/.api_saica.json"))
-r = requests.get(cfg["url"], headers={"Authorization": f"Bearer {cfg['token']}"},
-                 params={"desde": cfg.get("ultimo_ms", 0)}, timeout=30)
-r.raise_for_status()
-lecturas = [x for x in r.json() if x["calidad_dato"] == "Good"]
-hist = gis.content.get(cfg["item_historico"]).layers[0]
-hist.edit_features(adds=[{"attributes": x, "geometry": {"x": x["longitud"], "y": x["latitud"],
-                          "spatialReference": {"wkid": 4326}}} for x in lecturas])
-```
+> [!TIP]
+> Para probar cómo se comporta una capa por URL en Map Viewer, usa los [ejemplos de estructura](#ejemplos-de-estructura): el CSV de la demo y el GeoJSON de sismos del USGS.
 
 ---
 
@@ -217,22 +239,23 @@ hist.edit_features(adds=[{"attributes": x, "geometry": {"x": x["longitud"], "y":
 
 ![Patrón B · con Velocity](docs/arquitectura/arquitectura_con_velocity.png)
 
-Las alertas (webhook o correo cuando `estado_calidad = "Crítico"`) son una salida más del mismo análisis.
+- **Cómo:** un feed **HTTP Poller** con la URL de las **lecturas nuevas**, consultada cada 5 min, en lugar del *HTTP Simulator* de la demo. El resto del análisis no cambia.
+- **Token:** en la URL (`?token=`) o, si el proveedor lo acepta, en una *custom header*. En los dos casos queda guardado en la configuración del feed: no lo ven los usuarios del mapa.
+- **Alertas:** webhook o correo cuando `estado_calidad = "Crítico"`, como una salida más del mismo análisis.
 
 Hay tres formas de conectar la fuente a Velocity:
 
 | Variante | Quién inicia | Cuándo usarla | Configuración clave |
 |---|---|---|---|
-| **B1 · HTTP Poller** (*pull*) | Velocity consulta la API | La API ya existe y se consulta con GET/POST. **Es la recomendada para la Red SAICA.** | Intervalo de consulta igual a la frecuencia real de los sensores (mínimo 5 s). Autenticación *Basic*, *Certificate* u *OAuth 2.0* (*client credentials* o *password*, con renovación del token), o la API key en una *custom header*. |
-| **B2 · HTTP Receiver** (*push*) | El sistema de la red envía cada lectura | El proveedor puede hacer POST a un webhook, o la API **no** es accesible desde internet para ser consultada. | Velocity entrega un endpoint HTTPS propio. Activa la autenticación que ofrece el receptor y comparte la URL solo con el emisor. |
+| **B1 · HTTP Poller** (*pull*) | Velocity consulta el endpoint | El proveedor publica el endpoint de exportación. **Es la recomendada para la Red SAICA.** | Intervalo de 5 min, igual a la frecuencia de los sensores (el mínimo de Velocity es 5 s). Formato GeoJSON o *Delimited* (CSV). Token en la URL o en una *custom header*. |
+| **B2 · HTTP Receiver** (*push*) | El proveedor envía cada lectura | El proveedor puede hacer POST a un webhook, o su API **no** es accesible desde internet. | Velocity entrega un endpoint HTTPS propio. Activa la autenticación que ofrece el receptor y comparte la URL solo con el emisor. |
 | **B3 · MQTT / Kafka** | Los sensores publican en un *broker* | Pasarela IoT con alta frecuencia o muchos sensores. | Conexión cifrada (MQTT sobre TLS, puerto 8883), *topic* por estación y credenciales del *broker*. |
 
 **Qué agrega Velocity frente al patrón A:**
-- **Latencia de segundos.**
 - **Lógica sin servidores propios:** la norma y el ICA se calculan antes de guardar los datos.
-- **Estado actual por Track ID** sin código de *upsert*.
-- **Histórico con retención** automática.
-- **Stream layer** para ver los puntos moverse sin recargar.
+- **Estado actual por Track ID** e **histórico con retención** automática.
+- **El token no llega al navegador:** los usuarios leen las capas del portal, no la API.
+- **Una sola consulta cada 5 min** a la API, sin importar cuántos usuarios abran el mapa.
 - **Alertas** como salida del mismo análisis.
 - **Logs y métricas** de ingesta.
 
@@ -244,22 +267,23 @@ Hay tres formas de conectar la fuente a Velocity:
 
 ### Comparación
 
-| Criterio | A1 · URL directa | A2 · ETL con Notebook | B · Velocity |
-|---|---|---|---|
-| Latencia | Refresh del mapa (≥ 6 s) | Minutos | **Segundos** |
-| Histórico | No | Sí | **Sí, con retención** |
-| Evaluación de la norma e ICA | Solo visual en el cliente | Sí, en Python | **Sí, en Arcade antes de guardar** |
-| Alertas | No | Programándolas | **Salida nativa (webhook, correo)** |
-| Credenciales de la API | **Expuestas en el navegador** | En el servidor | En el servidor (feed) |
-| Requisitos de la API | HTTPS + CORS + pública | HTTPS | HTTPS + accesible desde internet (o *push*) |
-| Licencias | Ninguna adicional | Notebook Server | **Velocity** (2 elementos) |
-| Mantenimiento | Mínimo | Código propio | Configuración, sin código de servidor |
+| Criterio | A · Map Viewer directo | B · Velocity |
+|---|---|---|
+| Requisito previo | **Endpoint GeoJSON/CSV del proveedor** | **Endpoint GeoJSON/CSV del proveedor** |
+| Latencia | Refresh del mapa (5 min) | Intervalo del feed (5 min) |
+| Histórico | No | **Sí, con retención** |
+| Evaluación de la norma e ICA | Solo visual, en el cliente | **Sí, en Arcade antes de guardar** |
+| Alertas | No | **Salida nativa (webhook, correo)** |
+| Token de la API | **Visible en el navegador** | Guardado en el feed |
+| Consultas a la API | Una por usuario y por refresco | **Una cada 5 min** |
+| Requisitos del endpoint | HTTPS + CORS + caché | HTTPS + accesible desde internet (o *push*) |
+| Licencias | Ninguna adicional | **Velocity** (2 elementos) |
 
 **Recomendación:**
-- **Monitoreo operativo con alertas:** **B1**, HTTP Poller con OAuth o API key en cabecera.
-- **Sin licencia de Velocity:** **A2**. Acepta una latencia de minutos.
-- **API pública y una vista rápida:** **A1**.
-- **En todos los casos:** los informes de `notebook/` funcionan igual, porque leen `calidad_historico`.
+- **Primero:** el proveedor publica el endpoint de exportación. Sin eso, ninguno de los dos patrones es posible.
+- **Monitoreo operativo con norma, histórico y alertas:** **B1**, HTTP Poller cada 5 min.
+- **Solo una vista del estado actual, sin Velocity:** **A**, con un token de lectura de alcance limitado.
+- **En todos los casos:** los informes de `notebook/` funcionan igual, porque leen `calidad_historico`, que llena Velocity.
 
 ---
 
@@ -269,14 +293,14 @@ Hay tres formas de conectar la fuente a Velocity:
 |---|---|---|
 | <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/lock-24.svg" width="28" alt="lock"> | **Solo HTTPS, TLS 1.2 o superior** | En la API, el portal y los webhooks. Un portal servido por HTTPS bloquea capas HTTP (contenido mixto). |
 | <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/certificate-24.svg" width="28" alt="certificate"> | **Certificados válidos** | Emitidos por una CA pública y con el nombre del dominio correcto. Si el navegador muestra *"No es seguro"* en el portal, corrígelo antes de producción: los navegadores, Velocity y las integraciones pueden rechazar certificados autofirmados o vencidos. |
-| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/key-24.svg" width="28" alt="key"> | **Credenciales fuera de la URL** | Usa cabeceras (`Authorization: Bearer …`, `x-api-key`) y no parámetros `?key=`: las URLs quedan en logs, historiales y capturas. En Velocity, la credencial vive en la configuración del feed; en Notebooks, en un archivo del workspace excluido de Git. |
-| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/users-24.svg" width="28" alt="users"> | **Mínimo privilegio** | Usa una cuenta o cliente OAuth de solo lectura para la API. Las capas del portal se comparten con grupos; para publicar hacia afuera, usa **vistas** de solo lectura (*hosted feature layer views*), no la capa que escribe Velocity. |
-| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/globe-24.svg" width="28" alt="globe"> | **Alcance de red** | El HTTP Poller necesita que la API sea **accesible desde internet**. Si es interna, publícala detrás de un *API gateway* o proxy inverso con lista de IP permitidas, o cambia a *push* (B2). |
-| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/browser-24.svg" width="28" alt="browser"> | **CORS** | Solo aplica a A1, donde el navegador llama a la API. Velocity y Notebooks llaman desde el servidor y no lo necesitan. |
-| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/clock-24.svg" width="28" alt="clock"> | **Frecuencia y límites de la API** | Alinea el intervalo de consulta con la frecuencia real de los sensores y con el *rate limit* del proveedor. Usa el filtro incremental (`?desde=`) para no descargar todo en cada consulta. |
-| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/refresh-24.svg" width="28" alt="refresh"> | **Duplicados y orden** | Usa `id_estacion` + `timestamp_ms` como clave. `calidad_ultimo` (Track ID) ya conserva solo la última lectura; para el histórico, evita reenviar lecturas ya recibidas. |
-| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/exclamation-mark-triangle-24.svg" width="28" alt="exclamation-mark-triangle"> | **Resiliencia** | Configura *timeouts* y reintentos con espera. Descarta lecturas sin calidad (`calidad_dato`) y revisa los **Logs** del feed. Si la API cae, el dashboard muestra la última lectura con su hora: deja visible la "Última lectura" para no confundir dato viejo con dato actual. |
-| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/data-check-24.svg" width="28" alt="data-check"> | **Contrato versionado** | Cambios en nombres o tipos de campos rompen el esquema del feed. Pide al proveedor versionar la API (`/v1/`, `/v2/`) y avisar los cambios. |
+| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/key-24.svg" width="28" alt="key"> | **Token en la URL, con condiciones** | Va en la URL porque Map Viewer no puede enviar cabeceras ni hacer login. Para que sea aceptable:<ul><li>Una **clave dedicada de solo lectura**, distinta del usuario y la clave de login.</li><li>Limitada a las series de la red.</li><li>**Rotable** sin cambiar la URL base.</li><li>El proveedor no la registra en sus logs de acceso.</li></ul>En el patrón A la ve cualquiera que abra el mapa. En el patrón B solo vive en la configuración del feed. |
+| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/users-24.svg" width="28" alt="users"> | **Mínimo privilegio** | Las capas del portal se comparten con grupos. Para publicar hacia afuera, usa **vistas** de solo lectura (*hosted feature layer views*), no la capa que escribe Velocity. |
+| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/globe-24.svg" width="28" alt="globe"> | **Alcance de red** | El HTTP Poller necesita que el endpoint sea **accesible desde internet**. Si es interno, el proveedor lo publica detrás de un *API gateway* con lista de IP permitidas, o cambia a *push* (B2). |
+| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/browser-24.svg" width="28" alt="browser"> | **CORS** | Solo aplica al patrón A, donde el navegador llama al endpoint. Velocity llama desde el servidor y no lo necesita. |
+| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/clock-24.svg" width="28" alt="clock"> | **Frecuencia y límites** | El intervalo de consulta (5 min) coincide con la frecuencia de los sensores. La caché del proveedor evita que los refrescos de los mapas cuenten contra el límite de 60 peticiones por hora. |
+| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/refresh-24.svg" width="28" alt="refresh"> | **Duplicados y orden** | Usa `id_estacion` + `timestamp_ms` como clave. `calidad_ultimo` (Track ID) ya conserva solo la última lectura. Para que `calidad_historico` no guarde lecturas repetidas, cada consulta debe traer solo las lecturas nuevas (`?desde=` o una ventana igual al intervalo). La API actual exige un mínimo de 30 minutos, que se solaparía con consultas cada 5. |
+| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/exclamation-mark-triangle-24.svg" width="28" alt="exclamation-mark-triangle"> | **Resiliencia** | Si el endpoint cae, el dashboard muestra la última lectura con su hora: deja visible la "Última lectura" para no confundir dato viejo con dato actual. Revisa los **Logs** del feed. Las lecturas sin calidad (`calidad_dato`) se descartan en el análisis. |
+| <img src="https://cdn.jsdelivr.net/npm/@esri/calcite-ui-icons@4.6.0/icons/data-check-24.svg" width="28" alt="data-check"> | **Contrato versionado** | Cambios en nombres o tipos de campos rompen el esquema del feed. El proveedor versiona el endpoint (`/v1/`, `/v2/`) y avisa antes de cambiarlo. |
 
 ---
 
