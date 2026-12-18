@@ -1,0 +1,6 @@
+// Nodo 2 · Calcular campo · turb_var_pct (Float64)
+// Variación de turbiedad respecto a la "condición natural" (mediana real ago–oct 2026 por estación).
+var base = Decode($feature.id_estacion, "SAICA-020",35.0, "SAICA-030",69.1, "SAICA-040",68.1, "SAICA-060",41.0, "SAICA-070",3.1, null);
+var t = $feature.turbiedad_ntu;
+if (IsEmpty(base) || IsEmpty(t)) { return null; }
+return Round((t - base) / base * 100, 1);

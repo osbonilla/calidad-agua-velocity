@@ -1,0 +1,8 @@
+// Nodo 2 · Calcular campo · categoria_lluvia (String)
+var p = $feature.precipitacion_mm_h;
+if (IsEmpty(p)) { return null; }
+if (p == 0) { return "Sin lluvia"; }
+if (p < 2.5) { return "Ligera"; }
+if (p < 7.6) { return "Moderada"; }
+if (p < 50) { return "Fuerte"; }
+return "Muy fuerte";

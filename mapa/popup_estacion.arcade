@@ -1,0 +1,82 @@
+// Pop-up de la capa calidad_ultimo (Map Viewer → Pop-ups → Add content → Arcade)
+// Diseñado para el tema oscuro del dashboard (elemento Details).
+// Barras por parámetro: verde = cumple, rojo = incumple; marca blanca = límite AM 097-A.
+var f = $feature;
+var txt = '#f0f0f0'; var gris = '#a9b4bf';
+var ok = '#5fd16f'; var mal = '#ff6b5b'; var warn = '#f2c94c';
+var vacio = 'rgba(255,255,255,0.10)';
+
+function seg(w, c) {
+  return '<td style="width:' + Round(w, 2) + '%;background-color:' + c +
+         ';padding:0;height:6px;font-size:1px;line-height:6px;">&nbsp;</td>';
+}
+var marca = '<td style="width:2px;background-color:#f0f0f0;padding:0;height:10px;font-size:1px;line-height:10px;">&nbsp;</td>';
+
+// barra de 0 a mx, rellena hasta v, con marcas en lo / hi
+function barra(v, lo, hi, mx, cumple) {
+  var vv = Min(Max(v, 0), mx);
+  var pts = [0, mx, vv];
+  if (!IsEmpty(lo)) { Push(pts, lo); }
+  if (!IsEmpty(hi)) { Push(pts, hi); }
+  pts = Sort(Distinct(pts));
+  var c = IIf(cumple, ok, mal);
+  var out = '<table style="width:100%;table-layout:fixed;border-collapse:collapse;margin:3px 0 9px 0;"><tr>';
+  for (var i = 0; i < Count(pts) - 1; i++) {
+    var a = pts[i]; var b = pts[i + 1];
+    var w = (b - a) / mx * 100;
+    if (w <= 0) { continue; }
+    out += seg(w, IIf(b <= vv, c, vacio));
+    if ((b == lo || b == hi) && b < mx) { out += marca; }
+  }
+  return out + '</tr></table>';
+}
+
+function fila(nombre, norma, v, pat, unidad, lo, hi, mx, cumple) {
+  if (IsEmpty(v)) { return ''; }
+  var c = IIf(cumple, txt, mal);
+  return '<table style="width:100%;border-collapse:collapse;"><tr>' +
+    '<td style="padding:0 2px;font-size:12px;color:' + gris + ';">' + nombre +
+      ' <span style="font-size:10px;">' + norma + '</span></td>' +
+    '<td style="padding:0 2px;text-align:right;font-size:13px;font-weight:600;white-space:nowrap;color:' + c + ';">' +
+      Text(v, pat) + ' <span style="font-size:11px;font-weight:400;color:' + gris + ';">' + unidad + '</span></td>' +
+    '</tr></table>' + barra(v, lo, hi, mx, cumple);
+}
+
+var html = '<div style="color:' + txt + ';">';
+
+if (!IsEmpty(f.ica_inst)) {
+  var cat = f.ica_inst_cat;
+  var catC = Decode(cat, 'Excelente','#3ecf8e', 'Buena', ok, 'Regular', warn, 'Marginal','#f5994e', 'Pobre', mal, gris);
+  var est = f.estado_calidad;
+  var estC = Decode(est, 'Cumple', ok, 'Alerta', warn, 'Crítico', mal, gris);
+
+  html += '<div style="margin:0 2px 8px 2px;">' +
+    '<span style="font-size:26px;font-weight:600;color:' + catC + ';">' + Text(f.ica_inst, '#0.0') + '</span>' +
+    '<span style="font-size:12px;color:' + gris + ';"> ICA · </span>' +
+    '<span style="font-size:12px;color:' + catC + ';font-weight:600;">' + cat + '</span>' +
+    '<span style="font-size:12px;color:' + gris + ';"> · AM 097-A </span>' +
+    '<span style="font-size:12px;color:' + estC + ';font-weight:600;">' + est + '</span></div>';
+
+  var t = f.turbiedad_ntu; var odp = f.od_saturacion_pct; var odm = f.oxigeno_disuelto_mg_l;
+  var ph = f.ph; var ce = f.conductividad_ms_cm; var chl = f.clorofila_ug_l;
+
+  html += fila('Turbiedad', '≤ 100', t, '#,##0.0', 'NTU', null, 100, Max(200, DefaultValue(t, 0) * 1.1), t <= 100);
+  html += fila('OD', '≥ 80 %', odp, '#0.0', '% sat', 80, null, 100, odp > 80);
+  html += fila('OD', '≥ 3', odm, '#0.00', 'mg/L', 3, null, Max(8, DefaultValue(odm, 0) * 1.1), odm >= 3);
+  html += fila('pH', '6,5 – 9', ph, '#0.00', '', 6.5, 9, 14, ph >= 6.5 && ph <= 9);
+  html += fila('Conductividad', '≤ 0,7', ce, '#0.000', 'mS/cm', null, 0.7, Max(1, DefaultValue(ce, 0) * 1.1), ce <= 0.7);
+  html += fila('Clorofila', '≤ 8', chl, '#0.00', 'µg/L', null, 8, Max(16, DefaultValue(chl, 0) * 1.1), chl <= 8);
+} else {
+  html += '<div style="margin:0 2px 6px 2px;font-size:12px;color:' + gris + ';">Estación meteorológica · solo precipitación</div>';
+}
+
+var extra = [];
+if (!IsEmpty(f.temperatura_agua_c)) { Push(extra, 'Temp. ' + Text(f.temperatura_agua_c, '#0.0') + ' °C'); }
+if (!IsEmpty(f.potencial_redox_mv)) { Push(extra, 'Redox ' + Text(f.potencial_redox_mv, '#,##0') + ' mV'); }
+Push(extra, 'Lluvia ' + Text(DefaultValue(f.precipitacion_mm_h, 0), '#0.0') + ' mm/h');
+html += '<div style="font-size:12px;color:' + gris + ';margin:0 2px;">' + Concatenate(extra, '  ·  ') + '</div>';
+
+html += '<div style="font-size:10px;color:' + gris + ';margin:6px 2px 0 2px;">Última lectura ' +
+        Text(f.timestamp_ms, 'DD/MM/YYYY HH:mm:ss') + '  ·  marca blanca = límite AM 097-A</div></div>';
+
+return { type: 'text', text: html };

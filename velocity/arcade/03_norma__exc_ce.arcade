@@ -1,0 +1,4 @@
+// Nodo 3 · Calcular campo · exc_ce (Float64) · objetivo: <= 0,7 mS/cm (T4 riego)
+var v = $feature.conductividad_ms_cm;
+if (IsEmpty(v)) { return null; }
+return IIf(v > 0.7, v / 0.7 - 1, 0);

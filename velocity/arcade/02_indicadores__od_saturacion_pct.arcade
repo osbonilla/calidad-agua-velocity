@@ -1,0 +1,9 @@
+// Nodo 2 · Calcular campo · od_saturacion_pct (Float64)
+// % de saturación de oxígeno según la temperatura (ecuación de Benson-Krause simplificada, nivel del mar).
+// DAULE no tiene sensor de temperatura: se usa 27,5 °C (promedio de las estaciones vecinas).
+var T = $feature.temperatura_agua_c;
+var od = $feature.oxigeno_disuelto_mg_l;
+if (IsEmpty(od)) { return null; }
+if (IsEmpty(T)) { T = 27.5; }
+var cs = 14.652 - 0.41022*T + 0.007991*Pow(T,2) - 0.000077774*Pow(T,3);
+return Round(od / cs * 100, 1);

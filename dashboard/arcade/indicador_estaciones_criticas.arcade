@@ -1,0 +1,18 @@
+// Indicador "Estaciones críticas" · calidad_ultimo · Statistic: Count · Filtro: estado_calidad = 'Crítico'
+var v = 0;
+for (var k in $datapoint) {
+  if (TypeOf($datapoint[k]) == 'Number') { v = $datapoint[k]; break; }
+}
+var c = IIf(v > 0, '#d73027', '#91cf60');
+
+return {
+  topText: 'Estaciones críticas',
+  topTextMaxSize: 'medium',
+  middleText: Text(v) + ' / 5',
+  middleTextColor: c,
+  middleTextMaxSize: 'large',
+  bottomText: IIf(v > 0, 'Incumplen Tabla 1 o 3 (AM 097-A)', 'Sin incumplimientos críticos'),
+  bottomTextColor: c,
+  bottomTextMaxSize: 'medium',
+  noValue: false
+}

@@ -1,0 +1,4 @@
+// Nodo 3 · Calcular campo · exc_chl (Float64) · objetivo técnico: <= 8 µg/L (límite eutrófico)
+var v = $feature.clorofila_ug_l;
+if (IsEmpty(v)) { return null; }
+return IIf(v > 8, v / 8 - 1, 0);

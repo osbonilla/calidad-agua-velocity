@@ -1,0 +1,9 @@
+// Nodo 3 · Calcular campo · detalle_incumplimientos (String)
+var d = "";
+if (!IsEmpty($feature.ph) && ($feature.ph < 6 || $feature.ph > 9)) { d = d + "pH fuera de 6-9 (T1); "; }
+if (!IsEmpty($feature.turbiedad_ntu) && $feature.turbiedad_ntu > 100) { d = d + "Turbiedad >100 UNT (T1); "; }
+if (!IsEmpty($feature.oxigeno_disuelto_mg_l) && $feature.oxigeno_disuelto_mg_l < 3) { d = d + "OD <3 mg/L (T3); "; }
+if (!IsEmpty($feature.od_saturacion_pct) && $feature.od_saturacion_pct <= 80) { d = d + "OD <=80% sat (T2); "; }
+if (!IsEmpty($feature.ph) && $feature.ph >= 6 && $feature.ph < 6.5) { d = d + "pH <6,5 (T2); "; }
+if (!IsEmpty($feature.conductividad_ms_cm) && $feature.conductividad_ms_cm > 0.7) { d = d + "CE >0,7 mS/cm (T4); "; }
+return d;

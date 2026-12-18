@@ -1,0 +1,8 @@
+// Nodo 2 · Calcular campo · estado_trofico (String)
+// Umbrales técnicos de clorofila (no normativos).
+var c = $feature.clorofila_ug_l;
+if (IsEmpty(c)) { return null; }
+if (c < 2.5) { return "Oligotrófico"; }
+if (c < 8) { return "Mesotrófico"; }
+if (c < 25) { return "Eutrófico"; }
+return "Hipereutrófico";

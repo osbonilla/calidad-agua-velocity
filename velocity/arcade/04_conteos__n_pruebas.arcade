@@ -1,0 +1,8 @@
+// Nodo 4 · Calcular campo · n_pruebas (Int32) · parámetros evaluados en la lectura
+var n = 0;
+if (!IsEmpty($feature.exc_ph)) { n = n + 1; }
+if (!IsEmpty($feature.exc_od)) { n = n + 1; }
+if (!IsEmpty($feature.exc_turb)) { n = n + 1; }
+if (!IsEmpty($feature.exc_ce)) { n = n + 1; }
+if (!IsEmpty($feature.exc_chl)) { n = n + 1; }
+return n;

@@ -1,0 +1,3 @@
+// Nodo 1 · Filtrar por expresión · "Datos válidos"
+// Descarta lecturas con falla de comunicación.
+$feature.calidad_dato == "Good"

@@ -1,0 +1,4 @@
+// Nodo 3 · Calcular campo · exc_turb (Float64) · objetivo: <= 100 UNT (T1)
+var v = $feature.turbiedad_ntu;
+if (IsEmpty(v)) { return null; }
+return IIf(v > 100, v / 100 - 1, 0);

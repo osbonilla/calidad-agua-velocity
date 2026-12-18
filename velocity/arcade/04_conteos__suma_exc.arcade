@@ -1,0 +1,8 @@
+// Nodo 4 · Calcular campo · suma_exc (Float64) · suma de excursiones
+var s = 0;
+if (!IsEmpty($feature.exc_ph)) { s = s + $feature.exc_ph; }
+if (!IsEmpty($feature.exc_od)) { s = s + $feature.exc_od; }
+if (!IsEmpty($feature.exc_turb)) { s = s + $feature.exc_turb; }
+if (!IsEmpty($feature.exc_ce)) { s = s + $feature.exc_ce; }
+if (!IsEmpty($feature.exc_chl)) { s = s + $feature.exc_chl; }
+return s;

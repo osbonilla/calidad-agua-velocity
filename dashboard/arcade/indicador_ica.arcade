@@ -1,0 +1,23 @@
+// Indicador "ICA promedio ahora" · capa calidad_ultimo · Statistic: Average de ica_inst
+// Indicator → Advanced formatting
+var v = null;
+for (var k in $datapoint) {
+  if (TypeOf($datapoint[k]) == 'Number') { v = $datapoint[k]; break; }
+}
+if (IsEmpty(v)) { return { middleText: 'Sin datos', noValue: false }; }
+
+v = Round(v, 1);
+var c = When(v < 45, '#d73027', v < 65, '#fc8d59', v < 80, '#fee08b', '#91cf60');
+var cat = When(v < 45, 'Pobre', v < 65, 'Marginal', v < 80, 'Regular', v < 95, 'Buena', 'Excelente');
+
+return {
+  topText: 'ICA promedio ahora',
+  topTextMaxSize: 'medium',
+  middleText: Text(v, '#0.0'),
+  middleTextColor: c,
+  middleTextMaxSize: 'large',
+  bottomText: cat + ' · Índice CCME (0-100)',
+  bottomTextColor: c,
+  bottomTextMaxSize: 'medium',
+  noValue: false
+}

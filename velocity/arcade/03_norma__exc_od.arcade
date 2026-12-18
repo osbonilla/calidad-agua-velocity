@@ -1,0 +1,5 @@
+// Nodo 3 · Calcular campo · exc_od (Float64) · objetivo: >= 80 % de saturación (T2)
+var v = $feature.od_saturacion_pct;
+if (IsEmpty(v)) { return null; }
+if (v < 80) { return 80 / Max(v, 1) - 1; }
+return 0;

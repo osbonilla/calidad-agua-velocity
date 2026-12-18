@@ -1,0 +1,7 @@
+// Nodo 3 · Calcular campo · exc_ph (Float64)
+// Excursión CCME: 0 si cumple; cuánto se aleja del objetivo si no; null si no hay sensor.
+var v = $feature.ph;
+if (IsEmpty(v)) { return null; }
+if (v < 6.5) { return 6.5 / v - 1; }
+if (v > 9) { return v / 9 - 1; }
+return 0;

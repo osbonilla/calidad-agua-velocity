@@ -1,0 +1,8 @@
+// Nodo 4 · Calcular campo · n_fallas (Int32) · parámetros que incumplen
+var f = 0;
+if (!IsEmpty($feature.exc_ph) && $feature.exc_ph > 0) { f = f + 1; }
+if (!IsEmpty($feature.exc_od) && $feature.exc_od > 0) { f = f + 1; }
+if (!IsEmpty($feature.exc_turb) && $feature.exc_turb > 0) { f = f + 1; }
+if (!IsEmpty($feature.exc_ce) && $feature.exc_ce > 0) { f = f + 1; }
+if (!IsEmpty($feature.exc_chl) && $feature.exc_chl > 0) { f = f + 1; }
+return f;

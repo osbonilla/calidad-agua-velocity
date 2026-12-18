@@ -1,0 +1,15 @@
+// Lista de estaciones · calidad_ultimo · List → Advanced formatting
+// Template:  {expression/estacion}   (negrita)
+//            {expression/linea2}     (gris #a9b4bf)
+var ica = $datapoint.ica_inst;
+var linea2 = IIf(IsEmpty(ica),
+  'Solo meteorológica',
+  'ICA ' + Text(ica, '#0.0') + ' · ' + $datapoint.ica_inst_cat + ' · ' + $datapoint.estado_calidad);
+return {
+  textColor: '',
+  backgroundColor: '',
+  separatorColor: '',
+  selectionColor: '',
+  selectionTextColor: '',
+  attributes: { estacion: $datapoint.nombre_estacion, linea2: linea2 }
+}
